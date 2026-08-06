@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "base/strings/strcat.h"
+#include "base/test/run_until.h"
 #include "base/test/test_future.h"
 #include "chrome/test/base/testing_profile.h"
 #include "content/public/test/test_renderer_host.h"
@@ -19,6 +20,13 @@
 #include "ui/base/l10n/l10n_util.h"
 
 namespace ai_chat {
+
+class TestTextFileExtractor : public TextFileExtractor {
+ public:
+  content::WebContents* GetWebContentsForTesting() {
+    return GetWebContents();
+  }
+};
 
 class TextFileExtractorTest : public content::RenderViewHostTestHarness {
  public:
@@ -45,6 +53,24 @@ TEST_F(TextFileExtractorTest, TimeoutReturnsNullopt) {
 
   auto result = future.Take();
   EXPECT_FALSE(result.has_value());
+}
+
+// Destroying after the hidden WebContents starts loading must not invoke the
+// extraction callback.
+TEST_F(TextFileExtractorTest, DestroyAfterLoadStarts_DoesNotRunCallback) {
+  auto extractor = std::make_unique<TestTextFileExtractor>();
+  base::test::TestFuture<std::optional<std::string>> future;
+
+  std::vector<uint8_t> text_bytes = {'h', 'e', 'l', 'l', 'o'};
+  extractor->ExtractText(browser_context(), std::move(text_bytes),
+                         FILE_PATH_LITERAL("txt"), future.GetCallback());
+
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    return extractor->GetWebContentsForTesting() != nullptr;
+  }));
+  extractor.reset();
+
+  EXPECT_FALSE(future.IsReady());
 }
 
 // Verify cleanup completes without crashing after timeout.

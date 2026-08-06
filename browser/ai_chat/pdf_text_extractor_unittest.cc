@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/test/run_until.h"
 #include "base/test/test_future.h"
 #include "chrome/test/base/testing_profile.h"
 #include "content/public/test/browser_task_environment.h"
@@ -17,6 +18,13 @@
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace ai_chat {
+
+class TestPdfTextExtractor : public PdfTextExtractor {
+ public:
+  content::WebContents* GetWebContentsForTesting() {
+    return GetWebContents();
+  }
+};
 
 class PdfTextExtractorTest : public content::RenderViewHostTestHarness {
  public:
@@ -46,6 +54,24 @@ TEST_F(PdfTextExtractorTest, TimeoutReturnsNullopt) {
 
   auto result = future.Take();
   EXPECT_FALSE(result.has_value());
+}
+
+// Destroying after the hidden WebContents starts loading must not invoke the
+// extraction callback.
+TEST_F(PdfTextExtractorTest, DestroyAfterLoadStarts_DoesNotRunCallback) {
+  auto extractor = std::make_unique<TestPdfTextExtractor>();
+  base::test::TestFuture<std::optional<std::string>> future;
+
+  std::vector<uint8_t> dummy_pdf = {0x25, 0x50, 0x44, 0x46};
+  extractor->ExtractText(browser_context(), std::move(dummy_pdf),
+                         FILE_PATH_LITERAL("pdf"), future.GetCallback());
+
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    return extractor->GetWebContentsForTesting() != nullptr;
+  }));
+  extractor.reset();
+
+  EXPECT_FALSE(future.IsReady());
 }
 
 // Verify the extraction and cleanup complete without crashing after timeout.
