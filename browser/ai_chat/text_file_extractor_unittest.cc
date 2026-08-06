@@ -10,8 +10,6 @@
 #include <utility>
 #include <vector>
 
-#include "base/files/file_util.h"
-#include "base/files/scoped_temp_dir.h"
 #include "base/strings/strcat.h"
 #include "base/test/test_future.h"
 #include "chrome/test/base/testing_profile.h"
@@ -35,31 +33,13 @@ class TextFileExtractorTest : public content::RenderViewHostTestHarness {
 
 // Without a real renderer producing text content, the extraction should
 // time out and return nullopt.
-TEST_F(TextFileExtractorTest, BytesOverload_TimeoutReturnsNullopt) {
+TEST_F(TextFileExtractorTest, TimeoutReturnsNullopt) {
   auto extractor = std::make_unique<TextFileExtractor>();
   base::test::TestFuture<std::optional<std::string>> future;
 
   std::vector<uint8_t> text_bytes = {'h', 'e', 'l', 'l', 'o'};
   extractor->ExtractText(browser_context(), std::move(text_bytes),
                          FILE_PATH_LITERAL("txt"), future.GetCallback());
-
-  task_environment()->FastForwardBy(base::Seconds(31));
-
-  auto result = future.Take();
-  EXPECT_FALSE(result.has_value());
-}
-
-// Same timeout test but using the file-path overload (no temp file).
-TEST_F(TextFileExtractorTest, PathOverload_TimeoutReturnsNullopt) {
-  base::ScopedTempDir temp_dir;
-  ASSERT_TRUE(temp_dir.CreateUniqueTempDir());
-  base::FilePath txt_path = temp_dir.GetPath().AppendASCII("test.txt");
-  ASSERT_TRUE(base::WriteFile(txt_path, "hello world"));
-
-  auto extractor = std::make_unique<TextFileExtractor>();
-  base::test::TestFuture<std::optional<std::string>> future;
-
-  extractor->ExtractText(browser_context(), txt_path, future.GetCallback());
 
   task_environment()->FastForwardBy(base::Seconds(31));
 
@@ -72,14 +52,10 @@ TEST_F(TextFileExtractorTest, PathOverload_TimeoutReturnsNullopt) {
 TEST_F(TextFileExtractorTest, DestroyDuringExtraction_NoCrash) {
   auto extractor = std::make_unique<TextFileExtractor>();
 
-  base::ScopedTempDir temp_dir;
-  ASSERT_TRUE(temp_dir.CreateUniqueTempDir());
-  base::FilePath txt_path = temp_dir.GetPath().AppendASCII("test.txt");
-  ASSERT_TRUE(base::WriteFile(txt_path, "hello world"));
-
   bool callback_called = false;
+  std::vector<uint8_t> text_bytes = {'h', 'e', 'l', 'l', 'o'};
   extractor->ExtractText(
-      browser_context(), txt_path,
+      browser_context(), std::move(text_bytes), FILE_PATH_LITERAL("txt"),
       base::BindOnce(
           [](bool* called, std::optional<std::string>) { *called = true; },
           &callback_called));
@@ -90,9 +66,8 @@ TEST_F(TextFileExtractorTest, DestroyDuringExtraction_NoCrash) {
   EXPECT_FALSE(callback_called);
 }
 
-// The bytes overload writes to a temp file. Verify cleanup completes
-// without crashing after timeout.
-TEST_F(TextFileExtractorTest, BytesOverload_CleanupAfterTimeout) {
+// Verify cleanup completes without crashing after timeout.
+TEST_F(TextFileExtractorTest, CleanupAfterTimeout) {
   auto extractor = std::make_unique<TextFileExtractor>();
   base::test::TestFuture<std::optional<std::string>> future;
 
@@ -103,26 +78,6 @@ TEST_F(TextFileExtractorTest, BytesOverload_CleanupAfterTimeout) {
   task_environment()->FastForwardBy(base::Seconds(31));
 
   ASSERT_TRUE(future.Wait());
-}
-
-// The file-path overload should NOT delete the original file after extraction.
-TEST_F(TextFileExtractorTest, PathOverload_OriginalFileNotDeleted) {
-  base::ScopedTempDir temp_dir;
-  ASSERT_TRUE(temp_dir.CreateUniqueTempDir());
-  base::FilePath txt_path = temp_dir.GetPath().AppendASCII("keep_me.txt");
-  ASSERT_TRUE(base::WriteFile(txt_path, "this file should persist"));
-
-  auto extractor = std::make_unique<TextFileExtractor>();
-  base::test::TestFuture<std::optional<std::string>> future;
-
-  extractor->ExtractText(browser_context(), txt_path, future.GetCallback());
-
-  task_environment()->FastForwardBy(base::Seconds(31));
-
-  ASSERT_TRUE(future.Wait());
-
-  // The original file must still exist — only temp files are cleaned up.
-  EXPECT_TRUE(base::PathExists(txt_path));
 }
 
 // Unit tests for OnTextExtracted view-source stripping logic.
