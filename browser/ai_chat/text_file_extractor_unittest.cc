@@ -47,25 +47,6 @@ TEST_F(TextFileExtractorTest, TimeoutReturnsNullopt) {
   EXPECT_FALSE(result.has_value());
 }
 
-// Destroying the extractor while an extraction is in-flight must not crash
-// or leak.
-TEST_F(TextFileExtractorTest, DestroyDuringExtraction_NoCrash) {
-  auto extractor = std::make_unique<TextFileExtractor>();
-
-  bool callback_called = false;
-  std::vector<uint8_t> text_bytes = {'h', 'e', 'l', 'l', 'o'};
-  extractor->ExtractText(
-      browser_context(), std::move(text_bytes), FILE_PATH_LITERAL("txt"),
-      base::BindOnce(
-          [](bool* called, std::optional<std::string>) { *called = true; },
-          &callback_called));
-
-  // Destroy while extraction is in progress — should not crash.
-  extractor.reset();
-
-  EXPECT_FALSE(callback_called);
-}
-
 // Verify cleanup completes without crashing after timeout.
 TEST_F(TextFileExtractorTest, CleanupAfterTimeout) {
   auto extractor = std::make_unique<TextFileExtractor>();

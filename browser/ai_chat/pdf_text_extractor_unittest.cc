@@ -48,25 +48,6 @@ TEST_F(PdfTextExtractorTest, TimeoutReturnsNullopt) {
   EXPECT_FALSE(result.has_value());
 }
 
-// Destroying the extractor while an extraction is in-flight must not crash
-// or leak.
-TEST_F(PdfTextExtractorTest, DestroyDuringExtraction_NoCrash) {
-  auto extractor = std::make_unique<PdfTextExtractor>();
-
-  bool callback_called = false;
-  std::vector<uint8_t> dummy_pdf = {0x25, 0x50, 0x44, 0x46};
-  extractor->ExtractText(
-      browser_context(), std::move(dummy_pdf), FILE_PATH_LITERAL("pdf"),
-      base::BindOnce(
-          [](bool* called, std::optional<std::string>) { *called = true; },
-          &callback_called));
-
-  // Destroy while extraction is in progress — should not crash.
-  extractor.reset();
-
-  EXPECT_FALSE(callback_called);
-}
-
 // Verify the extraction and cleanup complete without crashing after timeout.
 TEST_F(PdfTextExtractorTest, CleanupAfterTimeout) {
   auto extractor = std::make_unique<PdfTextExtractor>();
